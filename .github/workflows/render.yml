@@ -1,0 +1,82 @@
+name: Render video
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ve:
+    name: Vẽ phần ${{ matrix.part }}/12
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Cài công cụ
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q ffmpeg gcc
+          pip install -q "numpy==2.2.6" "pillow==11.3.0"
+      - name: Giải nén project
+        run: |
+          mkdir -p work
+          unzip -q -o project.zip -d work
+      - name: Vẽ
+        working-directory: work/project
+        run: python make.py render --part ${{ matrix.part }}/12
+      - uses: actions/upload-artifact@v4
+        with:
+          name: canh-${{ matrix.part }}
+          path: |
+            work/project/out/shot_*.mp4
+            work/project/out/shot_*.ok
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
+          overwrite: true
+
+  ghep:
+    name: Ghép video
+    needs: ve
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Cài công cụ
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q ffmpeg gcc
+          pip install -q "numpy==2.2.6" "pillow==11.3.0"
+      - name: Giải nén project
+        run: |
+          mkdir -p work
+          unzip -q -o project.zip -d work
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: canh-*
+          path: work/project/out
+          merge-multiple: true
+      - name: Ghép hình, giọng, nhạc, tiếng động
+        working-directory: work/project
+        run: |
+          python make.py ghep
+          ffprobe -v error -show_entries stream=codec_type,width,height,r_frame_rate -show_entries format=duration -of default=nw=1 out/video.mp4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: video-1080p30
+          path: work/project/out/video.mp4
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+          overwrite: true
